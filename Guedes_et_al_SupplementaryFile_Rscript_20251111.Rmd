@@ -1,0 +1,1223 @@
+---
+title: "Gender equity in Life Sciences Funding: the prompt and effective impact of Positive Actions in Europe"
+subtitle: "Statistical analyses"
+author:
+  - Joana Guedes^[Statistical analyses performed jointly with François-Xavier Lejeune], Nicolas Voilley, François-Xavier Lejeune, Tomás J. Ryan, Claire Wyart
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    number_sections: yes
+    toc: yes
+  html_document:
+    df_print: paged
+    toc: yes
+    number_sections: yes
+  word_document:
+    toc: yes
+sansfont: Calibri Light
+header-includes:
+  - \usepackage{color}
+  - \usepackage{pdflscape}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+```
+
+\newpage
+
+# Load R libraries
+
+```{r Libraries}
+library(openxlsx)
+library(dplyr)
+library(car)
+library(emmeans)
+library(ggplot2)
+library(ggsci)
+library(ggpattern)
+library(cowplot)
+library(reshape2)
+library(officer)
+library(flextable)
+library(patchwork)
+library(tidyr)
+library(broom)
+library(knitr)
+library(kableExtra)
+
+# Set A4 portrait layout for Word table extraction.
+
+sect_properties <- prop_section(
+  page_size(width = 21/2.54, height = 29.7/2.54, orient = "portrait"),
+  type = "continuous", page_margins = page_mar())
+
+# Define colors for plots
+
+gender_colors <- c("Women" = "dodgerblue4", "Men" = "#E69F00")
+panel_colors <- c("#1b9e77", "#d95f02", "#7570b3", "#e7298a", 
+"#66a61e", "#e6ab02", "#a6761d", "#666666", "#1f78b4")
+```
+
+# Auxiliary function: add significance asterisks to plots
+
+```{r FuncSign}
+add.star <- function(x){
+  s <- "ns"
+  if (x < .05 & !(is.na(x))) s <- "*"  
+  if (x < .01 & !(is.na(x))) s <- "**"  
+  if (x < .001 & !(is.na(x))) s <- "***"  
+  return(s)
+}
+```
+
+\newpage
+
+# Method
+
+All statistical analyses were conducted using R version 4.3.2 (R Development Core Team, 2023, \url{https://www.R-project.org/}) and plots were generated with the ggplot2 package (v3.5.1). Numerical variables are presented as mean ± standard deviation (SD) or standard error of the mean (SEM), while categorical variables are shown as counts and percentages. To assess differences in success rates, one-sided proportion tests with Yates’ continuity correction were used to compare women and men for each year and grant type. Analyses involving Career stage (AdG, CoG, StG), evaluation Step (Step 1, Step 2), and Gender (Women, Men), as well as their interactions, were conducted using two separate three-way analyses of variance (ANOVA), one for FP7 and one for H2020. The significance of the main and interaction effects was assessed using Type II F-tests. Pairwise gender comparisons within each Career stage and Step were then performed based on estimated marginal means using the emmeans function from the emmeans package (v1.8.9). Unless otherwise specified, all tests were two-sided, and statistical significance was set at p or adjusted $p < 0.05$.
+
+\newpage
+
+# Import data
+
+```{r ImportData}
+# Import data
+
+dat <- openxlsx::read.xlsx("Data_joana.xlsx", sheet = 2)
+
+dat2 <- openxlsx::read.xlsx("Data_joana_AllPanels.xlsx", sheet = "counts")
+
+dat3 <- openxlsx::read.xlsx("Data_joana_AllPanels.xlsx", sheet = "panels")
+
+dat4 <- openxlsx::read.xlsx("Data_joana_PhDyears.xlsx", sheet = "All")
+
+dat <- dat %>%
+  group_by(FW, Grant, Year) %>%
+  mutate(
+    Pct.Eval.MF = round(Evaluated / sum(Evaluated)*100, 4),
+    Pct.Step1.MF = round(toStep1 / sum(toStep1)*100, 5)
+  ) %>%
+  ungroup() %>%
+  group_by(FW, Grant, Year, Gender) %>%
+  mutate(
+    Pct.Step1.MF.TOT = round(toStep1 / sum(Evaluated)*100, 5)
+  ) %>%
+  ungroup() %>%
+  group_by(FW, Grant, Year) %>%
+  mutate(
+    Pct.funded.MF = round(Funded / sum(Funded)*100, 5)
+  ) %>%
+  ungroup() %>%
+  group_by(FW, Grant, Year, Gender) %>%
+  mutate(
+    Pct.funded.MF.toStep1 = round(Funded / sum(toStep1)*100, 5),
+    Pct.funded.MF.TOT = round(Funded / sum(Evaluated)*100, 5)
+  ) %>%
+  ungroup() %>%
+  as.data.frame()
+
+dat$Step1 <- dat$toStep1-dat$Funded
+dat$Applicant <- dat$Evaluated-dat$toStep1
+dat$Grant <- factor(dat$Grant, levels = c("StG", "CoG", "AdG"))
+dat$Gender <- factor(dat$Gender, levels = c("Women", "Men"))
+dat$Group <- factor(interaction(dat$FW, dat$Gender))
+
+# Convert data from wide to long format
+
+ldat <- reshape2::melt(dat[, c("Gender", "FW", "Grant", "Year", 
+                               "Funded", "Step1", "Applicant")], 
+                       id.vars = c("Gender", "FW", "Grant", "Year"))
+```
+
+\newpage
+
+# Tables
+
+## Table 1: Fraction of female and male applicants
+
+```{r Table1}
+summary <- dat %>%
+  group_by(FW) %>%
+  summarise(
+    Total = sum(Evaluated, na.rm = TRUE),
+    Women = sum(Evaluated[Gender == "Women"], na.rm = TRUE),
+    Funded_total = sum(Funded, na.rm = TRUE),
+    Funded_women = sum(Funded[Gender == "Women"], na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    p_app = round(100 * Women / Total, 1),
+    p_fund = round(100 * Funded_women / Funded_total, 1),
+    p_diff = round(p_fund - p_app, 1)
+  ) %>%
+  mutate(
+    `Women applicants`  = paste0(p_app, "%"),
+    `Women grantees`    = paste0(p_fund, "%"),
+    `Difference`        = paste0(p_diff, "%")
+  ) %>%
+  select(`ERC call years` = FW, 
+         `Women applicants`, 
+         `Women grantees`, 
+         `Difference`)
+
+diff_row <- dat %>%
+  group_by(FW) %>%
+  summarise(
+    Total = sum(Evaluated, na.rm = TRUE),
+    Women = sum(Evaluated[Gender == "Women"], na.rm = TRUE),
+    Funded_total = sum(Funded, na.rm = TRUE),
+    Funded_women = sum(Funded[Gender == "Women"], na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    p_app = round(100 * Women / Total, 1),
+    p_fund = round(100 * Funded_women / Funded_total, 1)
+  ) %>%
+  summarise(
+    `ERC call years` = "Difference(a)",
+    `Women applicants` = paste0(diff(p_app), "%"),
+    `Women grantees`    = paste0(diff(p_fund), "%"),
+    `Difference`        = ""
+  )
+
+final <- bind_rows(summary, diff_row)
+
+colnames(final)[4] <- "Difference(b)"
+
+final$`ERC call years` <- c("FP7 2007-2013 (n = 14,760)", 
+                            "H2020 2014-2020 (n = 15,804)", 
+                            "Difference(a)")
+
+tab1 <- flextable(final) %>%
+  align(align = "center", part = "all") %>%
+  theme_booktabs() %>%
+  autofit()
+
+tab1
+```
+
+**Table 1. Fraction of female and male applicants in ERC calls within the Life Sciences (LS) domain during the FP7 and H2020 framework programmes.** The FP7 framework ran for 7 years (2007-2013) with an ERC budget of EUR 7.5 billion, while the H2020 framework also spanned 7 years (2014-2020) with a budget of EUR 13 billion. Difference(a) indicates the change in the share of women applicants and grantees between FP7 and H2020; Difference(b) represents the difference between the share of women grantees and women applicants; a negative value reflects an underrepresentation of women among grantees relative to their share among applicants.
+
+\newpage
+
+## Table 2: Success rates by gender
+
+```{r Table2}
+summary <- dat %>%
+  group_by(FW, Gender) %>%
+  summarise(
+    Applicants = sum(Evaluated, na.rm = TRUE),
+    Funded = sum(Funded, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(SuccessRate = round(100 * Funded / Applicants, 1)) %>%
+  select(FW, Gender, SuccessRate)
+
+wide <- summary %>%
+  tidyr::pivot_wider(
+    names_from = Gender,
+    values_from = SuccessRate,
+    names_prefix = "Success_"
+  ) %>%
+  mutate(
+    Difference = round(Success_Women - Success_Men, 1)
+  )
+
+n_applicants <- dat %>%
+  group_by(FW) %>%
+  summarise(Total = sum(Evaluated, na.rm = TRUE), .groups = "drop")
+
+wide <- wide %>%
+  left_join(n_applicants, by = "FW") %>%
+  mutate(
+    `ERC call years` = case_when(
+      FW == "FP7" ~ paste0("FP7 2007–2013 (n = ", 
+                           format(Total, big.mark = ","), ")"),
+      FW == "H2020" ~ paste0("H2020 2014–2020 (n = ", 
+                             format(Total, big.mark = ","), ")"),
+      TRUE ~ FW
+    ),
+    `Women success rate` = paste0(Success_Women, " %"),
+    `Men success rate` = paste0(Success_Men, " %"),
+    `Difference(a)` = paste0(Difference, " %")
+  ) %>%
+  select(`ERC call years`, `Women success rate`, 
+         `Men success rate`, `Difference(a)`)
+
+tab2 <- flextable(wide) %>%
+  align(align = "center", part = "all") %>%
+  theme_booktabs() %>%
+  autofit()
+
+tab2
+```
+
+**Table 2. Success rates by gender in ERC calls within the Life Sciences (LS) domain during the FP7 and H2020 framework programmes.** The FP7 framework ran for 7 years (2007-2013) with an ERC budget of EUR 7.5 billion, while the H2020 framework also spanned 7 years (2014-2020) with a budget of EUR 13 billion. Difference(a) represents the difference in success rates between women and men; a negative value means that men had a higher success rate than women.
+
+\newpage
+
+## Table 4: Summary of ERC datasets acquired between 2007 and 2020
+
+```{r Table4}
+summary <- dat %>%
+  filter(!is.na(Evaluated)) %>%
+  group_by(Grant, FW) %>%
+  summarise(
+    Total = sum(Evaluated, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    `ERC call years` = case_when(
+      Grant == "StG" & FW == "FP7"   ~ "FP7 2007–2013 (except 2008)",
+      Grant == "StG" & FW == "H2020" ~ "H2020 2014–2020",
+      Grant == "CoG" & FW == "FP7"   ~ "FP7 2013",
+      Grant == "CoG" & FW == "H2020" ~ "H2020 2014–2020",
+      Grant == "AdG" & FW == "FP7"   ~ "FP7 2008–2013",
+      Grant == "AdG" & FW == "H2020" ~ "H2020 2014–2020",
+      TRUE ~ paste(FW)
+    ),
+    `Total applicants` = paste0("n = ", format(Total, big.mark = ","))
+  ) %>%
+  arrange(factor(Grant, levels = c("StG", "CoG", "AdG")),
+          factor(FW, levels = c("FP7", "H2020"))) %>%
+  select(`ERC Grant Type` = Grant, `ERC call years`, `Total applicants`)
+
+tab4 <- flextable(summary) %>%
+  merge_v(j = "ERC Grant Type") %>%
+  bold(i = ~ !is.na(`ERC Grant Type`) & duplicated(`ERC Grant Type`) == FALSE, 
+       j = 1, bold = TRUE) %>%
+  align(align = "center", part = "all") %>%
+  theme_booktabs() %>%
+  autofit()
+
+tab4
+```
+
+**Table 4. Summary of ERC datasets acquired between 2007 and 2020.** The data include three funding calls corresponding to different career stages, Starting Grants (StG, $n = 15,751$), Consolidator Grants (CoG, $n = 6,118$), and Advanced (AdG, $n = 8,695$), within the Life Sciences (LS) domain. StG data cover the years 2007-2013 (excluding 2008) for FP7 (n = 9,464) and 2014-2020 for H2020 ($n = 6,287$); CoG data include only the year 2013 for FP7 (n = 1,165) and 2014-2020 for H2020 ($n = 4,953$); AdG data span 2008-2013 for FP7 ($n = 4,131$) and 2014-2020 for H2020 ($n = 4,564$).
+
+\newpage
+
+# Table 5: Nine ERC panels constituting the LS domains
+
+```{r Table5}
+tab5 <- dat3[, -3]
+colnames(tab5) <- c("Panel", "Description")
+
+tab5 <- flextable(tab5) %>%
+  align(align = "center", part = "all") %>%
+  theme_booktabs() %>%
+  autofit()
+
+tab5
+```
+
+\newpage
+
+# Figures
+
+## Figure 1: Female application and success rates by career stage
+
+Female application rates decline with higher career stages (Figure 1A), and women show lower success rates than men (Figure 1B).
+
+### Figure 1A: Bar plots showing the proportion of male and female applicants over time across the three ERC career-stage grant schemes under the FP7 and H2020 framework programmes
+
+```{r Figure1a, fig.align = 'center', fig.width = 5, fig.height = 5}
+p11_main <- ggplot(data = dat, aes(x = factor(Year), fill = Gender)) +
+  geom_bar(aes(weight = Evaluated), position = "fill", 
+           width = 0.8, color = "white") +
+  geom_vline(xintercept = 7.5, linewidth = .3, linetype = "dashed") +
+  geom_hline(yintercept = .5, linewidth = .3, linetype = "solid", color = "red") +
+  facet_grid(Grant ~ ., scales = "free_x") +
+  scale_fill_manual(values = gender_colors) +
+  scale_y_continuous(breaks = seq(0, 1, 0.25), 
+                     labels = seq(0, 100, 25), expand = c(0,0)) +
+  theme_bw() +
+  theme(strip.background = element_blank(),
+        strip.text = element_text(color = "black", size = 8, face = "bold"),
+        axis.text = element_text(color = "black", size = 8),
+        axis.title.x = element_text(color = "black", size = 8, 
+                                    margin = margin(t = 5), face = "bold"),
+        axis.title.y = element_text(color = "black", size = 8, 
+                                    margin = margin(r = 7), face = "bold"),
+        axis.ticks = element_line(linewidth = .2),
+        plot.margin = margin(1, 1, 1, 1),
+        legend.text = element_text(color = "black", size = 8),
+        legend.title = element_text(color = "black", size = 8),
+        legend.position = "bottom", legend.spacing.x = unit(.5, "cm"),   
+        legend.key.size = unit(.3, "cm"),
+        legend.margin = margin(t = -8, r = 0, b = 0, l = 0), 
+        panel.grid.major.x = element_blank(), panel.grid.minor.x = element_blank(),
+        panel.grid.major.y = element_line(linewidth = .2),
+        panel.grid.minor.y = element_line(linewidth = .2),
+        panel.border = element_rect(linewidth = .2, color = "black"),
+        panel.spacing.y = unit(.3, "cm")
+  ) + ylab("% of LS applicants by gender") + xlab("Year")
+
+p11_label <- ggplot() +
+  annotate("text", x = 3, y = .5, label = "FP7", size = 3, 
+           fontface = "bold", hjust = 0) +
+  annotate("text", x = 10, y = .5, label = "H2020", size = 3, 
+           fontface = "bold", hjust = 0) +
+  xlim(0, 14) + ylim(0, 1) + theme_void()
+
+p11_full <- p11_label / p11_main + plot_layout(heights = c(.05, 1))
+
+p11_full
+```
+
+\newpage
+
+### Figure 1B: Success rates of male and female applicants from 2007 to 2020 across the same career stages
+
+```{r StatFigure1b}
+ldat0 <- melt(dat[, c("Evaluated", "Funded", "Gender", "Grant", "Year")], 
+              id.vars = c("Gender", "Grant", "Year"))
+
+d.stg <- dcast(ldat0[ldat0$Grant == "StG", ], 
+            variable  ~ Gender + Year, value.var = c("value"))
+d.cog <- dcast(ldat0[ldat0$Grant == "CoG", ], 
+             variable  ~ Gender + Year, value.var = c("value"))
+d.adv <- dcast(ldat0[ldat0$Grant == "AdG", ], 
+             variable  ~ Gender + Year, value.var = c("value"))
+
+test.stg <- test.cog <- test.adv <- NULL
+
+for (i in c(2007, 2009:2020)) {
+  
+  tmp <- data.matrix(d.stg[, grep(i, colnames(d.stg))])
+  test <- prop.test(tmp[2,], tmp[1,], alternative = "less")
+  
+  newline <- c( Year = i, Grant = "StG", 
+            paste0( c(paste(tmp[2:1,2], collapse = "/"), 
+                      Female = paste(tmp[2:1,1], collapse = "/")), 
+                    " (",
+                    round(test$estimate[2:1]*100, 1), "%)"),
+            round(test$statistic,3), 
+            test$parameter, round(test$p.value, 5))
+  test.stg <- rbind(test.stg, newline)
+  
+}
+
+for (i in c(2013:2020)) {
+  
+  tmp <- data.matrix(d.cog[, grep(i, colnames(d.cog))])
+  test <- prop.test(tmp[2,], tmp[1,], alternative = "less")
+  
+  newline <- c( Year = i, Grant = "CoG", 
+            paste0( c(paste(tmp[2:1,2], collapse = "/"), 
+                      Female = paste(tmp[2:1,1], collapse = "/")), 
+                    " (",
+                    round(test$estimate[2:1]*100, 1), "%)"),
+            round(test$statistic,3), 
+            test$parameter, round(test$p.value, 5))
+  test.cog <- rbind(test.cog, newline)
+  
+}
+
+for (i in c(2008:2020)) {
+  
+  tmp <- data.matrix(d.adv[, grep(i, colnames(d.adv))])
+  test <- prop.test(tmp[2,], tmp[1,], alternative = "less")
+  
+  newline <- c( Year = i, Grant = "AdG",  
+            paste0( c(paste(tmp[2:1,2], collapse = "/"), 
+                      Female = paste(tmp[2:1,1], collapse = "/")), 
+                    " (",
+                    round(test$estimate[2:1]*100, 1), "%)"),
+            round(test$statistic,3), 
+            test$parameter, round(test$p.value, 5))
+  test.adv <- rbind(test.adv, newline)
+  
+}
+
+test.stg <- as.data.frame(test.stg)
+test.cog <- as.data.frame(test.cog)
+test.adv <- as.data.frame(test.adv)
+
+colnames(test.stg) <- colnames(test.cog) <- colnames(test.adv) <- 
+  c("Year", "Grant", "Funded M", "Funded F", "Chi-square", "df", "p-value")
+
+rownames(test.stg) <- rownames(test.cog) <- rownames(test.adv) <- NULL
+
+test.stg$Signif <- sapply(as.numeric(test.stg$`p-value`), add.star)
+test.cog$Signif <- sapply(as.numeric(test.cog$`p-value`), add.star)
+test.adv$Signif <- sapply(as.numeric(test.adv$`p-value`), add.star)
+
+y.coord <- aggregate(dat$Pct.funded.MF.TOT, list(dat$Year, dat$Grant), max, 
+                     na.rm = TRUE)
+colnames(y.coord) <- c("Year", "Grant", "ycoord")
+
+test.all <- rbind(test.stg, test.cog, test.adv)
+test.all$Year <- as.character(test.all$Year)
+y.coord$Year <- as.character(y.coord$Year)
+
+add.test <- y.coord %>% right_join(test.all, by = c("Year", "Grant"))
+add.test$Year <- as.numeric(add.test$Year)
+add.test$Gender <- "Men"
+add.test$Signif[ add.test$Signif == "ns"] <- ""
+add.test$Grant <- factor(add.test$Grant, levels = c("StG", "CoG", "AdG"))
+```
+
+\newpage
+
+##### One-sided proportion tests with Yate's continuity correction: $^{***}p<0.001$, $^{**}p<0.01$ and $^{*}p<0.05$. {-}
+
+```{r StatFigure1bPrint}
+kable(test.all)
+```
+
+\newpage
+
+```{r Figure1b, fig.align = 'center', fig.width = 5, fig.height = 5}
+p12_main <- ggplot(data = dat, aes(x = Year, y = Pct.funded.MF.TOT, 
+                                   color = Gender)) +
+  geom_vline(xintercept = 2013.5, linewidth = .3, linetype = "dashed") +
+  geom_line(linewidth = .2) + 
+  geom_point(aes(shape = FW), size = 1) +
+  facet_grid(Grant ~ ., scales = "free_x") +
+  scale_shape_manual(values = c(16, 15)) +
+  scale_color_manual(values = gender_colors) +
+  scale_x_continuous(breaks = seq(2000, 2022, 1), 
+                     minor_breaks = seq(2000, 2022, 1)) +
+  scale_y_continuous(breaks = seq(0, 100, 10), 
+                     minor_breaks = seq(0, 100, 10), limits = c(0, 50),
+                     expand = c(0,0)) +
+  theme_bw() +
+  theme(strip.background = element_blank(),
+        strip.text = element_text(color = "black", size = 8, face = "bold"),
+        axis.text = element_text(color = "black", size = 8),
+        axis.title.x = element_text(color = "black", size = 8, 
+                                    margin = margin(t = 5), face = "bold"),
+        axis.title.y = element_text(color = "black", size = 8, 
+                                    margin = margin(r = 7), face = "bold"),
+        plot.margin = margin(1, 1, 1, 1),
+        legend.text = element_text(color = "black", size = 8),
+        legend.title = element_text(color = "black", size = 8),
+        legend.position = "bottom",
+        legend.spacing.x = unit(.2, "cm"), legend.key.width = unit(.2, "cm"),
+        legend.margin = margin(t = -12, r = 0, b = 0, l = 0), 
+        panel.grid.major = element_line(linewidth = .2),
+        panel.grid.minor = element_line(linewidth = .2),
+        axis.ticks = element_line(linewidth = .2),
+        panel.border = element_rect(linewidth = .2, color = "black"),
+        panel.spacing.y = unit(.3, "cm")
+  ) +
+  xlab("Year") +
+  ylab("Grant success rate (%) among Life Sciences applicants") + 
+  labs(shape = "Framework")
+
+p12_label <- ggplot() +
+  annotate("text", x = 2010, y = .5, label = "FP7", size = 3, fontface = "bold") +
+  annotate("text", x = 2017, y = .5, label = "H2020", size = 3, fontface = "bold") +
+  xlim(2006, 2021) + ylim(0, 1) +
+  theme_void()
+
+p12_full <- p12_label / p12_main + plot_layout(heights = c(.05, 1))
+
+p12_full <- p12_full + 
+  geom_text(data = add.test, aes(x = Year, y = ycoord + 4, label = Signif), 
+            color = "black", size = 3, show.legend = FALSE, 
+            check_overlap = FALSE)
+
+print(p12_full)
+```
+
+\newpage
+
+## Figure 2: Success rates by gender, career stage, and evaluation step in FP7 and H2020
+
+### Figure 2a: Summary of ERC datasets acquired between 2007 and 2020
+
+```{r Figure2a}
+summary <- dat %>%
+  select(FW, Grant, toStep1, Funded) %>%
+  pivot_longer(cols = c(toStep1, Funded), names_to = "Step", 
+               values_to = "Count") %>%
+  group_by(Step, Grant, FW) %>%
+  summarise(Total = sum(Count, na.rm = TRUE), .groups = "drop") %>%
+  mutate(
+    Framework = case_when(
+      FW == "FP7" & Grant == "StG" ~ "FP7 2007–2013 (except 2008)",
+      FW == "FP7" & Grant == "CoG" ~ "FP7 2007",
+      FW == "FP7"                 ~ "FP7 2007–2013",
+      FW == "H2020"               ~ "H2020 2014–2020",
+      TRUE                        ~ FW
+    ),
+    Total = paste0("n = ", format(Total, big.mark = ","))
+  )
+
+summary <- summary %>%
+  mutate(
+    Step = dplyr::recode(Step, "toStep1" = "Step 1", "Funded" = "Step 2"),
+    `ERC Grant Type` = Grant,
+    `ERC Grant Type` = factor(`ERC Grant Type`, 
+                              levels = c("StG", "CoG", "AdG")),
+    Step = factor(Step, levels = c("Step 1", "Step 2"))
+  ) %>%
+  arrange(`ERC Grant Type`, Step) %>%
+  select(Step, `ERC Grant Type`, Framework, Total)
+
+tabFig2 <- flextable(summary) %>%
+  align(align = "center", part = "all") %>%
+  theme_booktabs() %>%
+  autofit()
+```
+
+\newpage
+
+```{r Figure2aPrint}
+tabFig2
+```
+
+\newpage
+
+### Figure 2b: Successs rates of men and women by career Stage, and evaluation step in FP7 and H2020
+
+#### FP7: 3-way ANOVA with Step, Gender and Career Stage {-}
+
+Significant interaction effect between Step and Grant ($F_{2,72}$ = $12.31$, $^{***}p$ = 6.8e-5) on the percentage of Step1 and Funded, with a significant main effect of Step ($F_{1,72}$ = $192.34$, $^{***}p$ < $2.2e-16$).
+
+```{r StatFigure2b_FP7}
+ldat <- melt(dat[, c("Pct.Step1.MF.TOT", "Pct.funded.MF.toStep1", 
+                     "FW", "Gender", "Grant")], 
+             id.vars = c("FW", "Gender", "Grant"))
+
+ldat$Step <- "step1"
+ldat$Step[grep("funded", ldat$variable)] <- "funded"
+ldat$Step <- as.factor(ldat$Step)
+ldat$Step <- factor(ldat$Step, levels = c("step1", "funded"))
+ldat$Grant <- factor(ldat$Grant, levels = c("StG", "CoG", "AdG"))
+ldat$group <- interaction(ldat$Gender, ldat$Step)
+
+fitlm1 <- lm(value ~ Step*Gender*Grant, data = ldat[ ldat$FW == "FP7", ])
+car::Anova(fitlm1)
+```
+
+\newpage
+
+```{r StatFigure2b_FP7_emmeans1}
+ph11 <- data.frame(emmeans(fitlm1, pairwise ~ Gender | Step)$contrasts)
+ph11$signif <- sapply(ph11$p.value, add.star)
+ph11$p.value <- round(ph11$p.value, 4)
+ph11$estimate <- round(ph11$estimate, 3)
+ph11$SE <- round(ph11$SE, 3)
+ph11$t.ratio <- round(ph11$t.ratio, 3)
+kable(ph11, caption = "Post hoc comparisons of Gender by Step with emmeans")
+```
+
+```{r StatFigure2b_FP7_emmeans2}
+ph12 <- data.frame(emmeans(fitlm1, pairwise ~ Gender | Grant*Step)$contrasts)
+ph12$signif <- sapply(ph12$p.value, add.star)
+ph12$p.value <- round(ph12$p.value, 4)
+ph12$estimate <- round(ph12$estimate, 3)
+ph12$SE <- round(ph12$SE, 3)
+ph12$t.ratio <- round(ph12$t.ratio, 3)
+kable(ph12, caption = "Post hoc comparisons of Gender by Grant and Step with emmeans")
+```
+
+\newpage
+
+#### H2020: 3-way ANOVA with Step, Gender and Career Stage {-}
+
+Significant interaction effect between Step and Gender ($F_{1,72}$ = $12.43$, $^{***}p$ = $0.00074$) and between Step and Grant ($F_{2,72}$ = $3.53$, $^{*}p$ = 0.034) on the percentage of Step1 and Funded. Additionally, a trend toward a three-way interaction among Step, Gender, and Grant was observed ($F_{2,72} = 2.29$, $p = 0.11$), suggesting that gender differences may vary across grants and steps, deserving further study.
+
+```{r StatFigure2b_H2020}
+fitlm2 <- lm(value ~ Step*Gender*Grant, data = ldat[ ldat$FW == "H2020", ])
+car::Anova(fitlm2)
+```
+
+```{r StatFigure2b_H2020_emmeans1}
+ph21 <- data.frame(emmeans(fitlm2, pairwise ~ Gender | Step)$contrasts)
+ph21$signif <- sapply(ph21$p.value, add.star)
+ph21$p.value <- round(ph21$p.value, 4)
+ph21$estimate <- round(ph21$estimate, 3)
+ph21$SE <- round(ph21$SE, 3)
+ph21$t.ratio <- round(ph21$t.ratio, 3)
+kable(ph21, caption = "Post hoc comparisons of Gender by Step with emmeans")
+```
+
+\newpage
+
+```{r StatFigure2b_H2020_emmeans2}
+ph22 <- data.frame(emmeans(fitlm2, pairwise ~ Gender | Grant*Step)$contrasts)
+ph22$signif <- sapply(ph22$p.value, add.star)
+ph22$p.value <- round(ph22$p.value, 4)
+ph22$estimate <- round(ph22$estimate, 3)
+ph22$SE <- round(ph22$SE, 3)
+ph22$t.ratio <- round(ph22$t.ratio, 3)
+kable(ph22, caption = "Post hoc comparisons of Gender by Grant and Step with emmeans")
+```
+
+\newpage
+
+```{r Figure2b, fig.align = 'center', fig.width = 3.5, fig.height = 6}
+plot_data <- dat %>%
+  filter(FW %in% c("FP7", "H2020")) %>%
+  group_by(FW, Grant, Gender) %>%
+  summarise(
+    Step1_rate = mean(toStep1/Evaluated, na.rm = TRUE),
+    Step2_rate = mean(Funded/toStep1, na.rm = TRUE),
+    Step1_rate_sem = sd(toStep1/Evaluated, na.rm = TRUE) /
+      sqrt(sum(!is.na(toStep1/Evaluated))),
+    Step2_rate_sem = sd(Funded/toStep1, na.rm = TRUE) / 
+      sqrt(sum(!is.na(Funded/toStep1))),
+    .groups = "drop"
+  ) %>%
+  rename(
+    Step1_sem = Step1_rate_sem,
+    Step2_sem = Step2_rate_sem
+  ) %>%
+  pivot_longer(
+    cols = c(Step1_rate, Step2_rate, Step1_sem, Step2_sem),
+    names_to = c("Step", ".value"),
+    names_pattern = "Step([12])_(rate|sem)"
+  ) %>%
+  mutate(
+    Step = factor(paste0("Step ", Step), levels = c("Step 1", "Step 2")),
+    Gender = factor(Gender, levels = c("Women", "Men")),
+    Grant = factor(Grant, levels = c("StG", "CoG", "AdG"))
+  )
+
+plot_bar <- function(fw_level) {
+  df <- plot_data %>%
+    filter(FW == fw_level) %>%
+    mutate(
+      Gender_Step = factor(
+        paste(Gender, Step),
+        levels = c("Women Step 1", "Men Step 1", "Women Step 2", "Men Step 2")
+      )
+    )
+  
+  ggplot(df, aes(x = Grant, y = rate, fill = Gender, pattern = Step)) +
+    geom_col_pattern(
+      aes(group = Gender_Step),
+      color = "black", size = .25, pattern_fill = "black",
+      pattern_angle = 45, pattern_density = .2,
+      pattern_spacing = .01, pattern_lwd = .1, pattern_key_scale_factor = .5,
+      position = position_dodge(width = .9),
+      pattern__clip = "on", pattern_size = .35,
+      width = .75, alpha = .7
+    ) +
+    geom_errorbar(
+      aes(
+        ymin = rate, ymax = rate + sem, group = Gender_Step
+      ),
+      position = position_dodge(width = .9), width = .45, 
+      color = "black", size = .2
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 1, .2), minor_breaks = seq(0, 1, .1),
+      labels = seq(0, 1, .2), expand = c(0, 0), limits = c(0, 1)
+    ) +
+    scale_x_discrete(expand = c(.17,.17)) + 
+    scale_fill_manual(
+      values = gender_colors,
+      guide = guide_legend(
+        title = "Gender", nrow = 1,
+        override.aes = list(
+          pattern = "none", pattern_fill = NA,
+          color = NA, fill = gender_colors)
+      )
+    ) +
+    scale_pattern_manual(
+      values = c("none", "circle"),
+      guide = guide_legend(
+        title = "Step", nrow = 1,
+        override.aes = list(
+          fill = "white", color = "black",
+          pattern_fill = "black", pattern_color = "black",
+          pattern = c("none", "circle"),
+          pattern_density = .25, pattern_spacing = .01,
+          size = 1, shape = 22, pattern_clip = "inherit"
+          )
+      )
+    ) +
+    labs(
+      y = "Success rate (mean \u00B1 standard error of the mean)",
+      fill = "Gender", pattern = "Step"
+    ) +
+    theme_bw() +
+    theme(
+      plot.title = element_text(size = 8, hjust = .5, face = "bold"),
+      axis.text = element_text(color = "black", size = 8, face = "bold"),
+      axis.title.x = element_blank(),
+      axis.title.y = element_text(color = "black", margin = margin(r = 6), 
+                                  size = 8), 
+      axis.line = element_line(color = "black", linewidth = .2),
+      axis.ticks.length = unit(.07, "cm"),
+      axis.ticks = element_line(linewidth = .2),
+      legend.position = c(.5, .91), legend.box = "horizontal",
+      legend.title = element_blank(), legend.text = element_text(size = 8),
+      legend.key.size = unit(.2, "cm"), legend.key.width = unit(.2, "cm"),
+      legend.spacing.x = unit(-.12, "cm"),   
+      panel.grid.major = element_blank(), panel.grid.minor = element_blank(),
+      panel.border = element_blank()
+    )
+}
+
+p_FP7 <- plot_bar("FP7")
+p_H2020 <- plot_bar("H2020")
+
+p_H2020 <- p_H2020 + 
+  geom_text(x = .77, y = .44, label = "**", size = 3) +
+  geom_text(x = 1.77, y = .46, label = "*", size = 3) +  
+  geom_text(x = 2.23, y = .56, label = "**", size = 3) +
+  geom_segment(aes(x = .64, xend = .9, y = .41, yend = .41), 
+               color = "black", size = .2) +
+  geom_segment(aes(x = .64, xend = .64, y = .40, yend = .41), size = .2) +
+  geom_segment(aes(x = .9, xend = .9, y = .40, yend = .41), size = .2) +
+  geom_segment(aes(x = 1.64, xend = 1.9, y = .43, yend = .43), 
+               color = "black", size = .2) +
+  geom_segment(aes(x = 1.64, xend = 1.64, y = .42, yend = .43), size = .2) +
+  geom_segment(aes(x = 1.9, xend = 1.9, y = .42, yend = .43), size = .2) +
+  geom_segment(aes(x = 2.1, xend = 2.36, y = .53, yend = .53), 
+               color = "black", size = .2) +
+  geom_segment(aes(x = 2.1, xend = 2.1, y = .52, yend = .53), size = .2) +
+  geom_segment(aes(x = 2.36, xend = 2.36, y = .52, yend = .53), size = .2)
+
+p_FP7 <- p_FP7 + ggtitle("LS FP7")
+p_H2020 <- p_H2020 + ggtitle("LS H2020")
+
+cowplot::plot_grid(p_FP7, p_H2020, nrow = 2)
+```
+
+\newpage
+
+## Figure 3: Successs rates of men and women during FP7 and H2020 for the three career stages in the two steps of the evaluation process
+
+### Figure 3A
+
+```{r Figure3a, fig.align = 'center', fig.width = 4, fig.height = 5}
+dat2$Success <- dat2$Funded/dat2$Evaluated
+
+dat2$Gender <- factor(dat2$Gender, levels = c("Women", "Men"))
+dat2$Grant <- factor(dat2$Grant, levels = c("StG", "CoG", "AdG"))
+
+dat2.m <- aggregate(dat2$Success, 
+                    by = list(dat2$Grant, dat2$FW_Panel, dat2$Gender), 
+                    mean, na.rm = TRUE)
+colnames(dat2.m) <- c("Grant", "FW_Panel", "Gender", "mean")
+
+p3a <- ggplot(data = dat2.m, aes(x = FW_Panel, y = mean, fill = Gender)) +
+  geom_bar(stat = "identity", position = position_dodge(width = .7), width = .6) +
+  facet_wrap(Grant ~ ., ncol = 1) +
+  labs(y = "Success rate by gender", switch = "y") +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 60, hjust = 1, color = "black", size = 8),
+    axis.text.y = element_text(color = "black", size = 8),
+    axis.title.x = element_blank(),
+    axis.title.y = element_text(color = "black", face = "bold", 
+                                margin = margin(r = 6), size = 8),
+    axis.line = element_line(color = "black", linewidth = .2),
+    axis.ticks.length = unit(.07, "cm"),
+    axis.ticks = element_line(linewidth = .2),
+    strip.text = element_text(size = 8, face = "bold"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.border = element_blank(),
+    legend.position = "bottom",
+    legend.box = "horizontal", legend.title = element_blank(),
+    legend.text = element_text(size = 8),
+    legend.key.size = unit(.2, "cm"), legend.spacing.x = unit(.1, "cm"),
+    legend.spacing.y = unit(.1, "cm"),
+    legend.margin = margin(t = -5, unit = "pt")
+    ) +
+    scale_fill_manual(values = gender_colors, drop = FALSE) +
+    scale_y_continuous( 
+      breaks = seq(0, 1, .05), minor_breaks = seq(0, 1, .05), 
+      labels = seq(0, 1, .05), expand = c(0, 0), limits = c(0, .25)
+  )
+
+print(p3a)
+```
+
+\newpage
+
+### Figure 3B
+
+```{r Figure3b, fig.align = 'center', fig.width = 3.7, fig.height = 4.5}
+dat2.men <- dat2.m[ dat2.m$Gender == "Men",]
+colnames(dat2.men) <- c("Grant", "FW_Panel", "Gender", "mean.men")
+dat2.women <- dat2.m[ dat2.m$Gender == "Women",]
+colnames(dat2.women) <- c("Grant", "FW_Panel", "Gender", "mean.women")
+dat2.m2 <- data.frame(dat2.men, mean.women = dat2.women$mean.women)
+
+dat2.m2$Panel <- factor(sapply(dat2.m2$FW_Panel, 
+                     FUN = function(i) unlist(strsplit(i, split = " "))[2]))
+dat2.m2$FW <- factor(sapply(dat2.m2$FW_Panel, 
+                     FUN = function(i) unlist(strsplit(i, split = " "))[1]))
+
+p3b <- ggplot(data = dat2.m2, aes(x = mean.women, y = mean.men, fill = Panel)) +
+  geom_point(shape = 21, color = "white", stroke = .1, size = 2.5) +
+  geom_abline(slope = 1, intercept = 0, linetype = "solid", 
+              color = "red", linewidth = .2) +
+  facet_grid(Grant ~ FW) +
+  labs(x = "Success rate Women", y = "Success rate Men") +
+  theme_bw() +
+  theme(
+    axis.text = element_text(color = "black", size = 8),
+    axis.title.x = element_text(color = "black", margin = margin(t = 6), 
+                                size = 8, face = "bold"),
+    axis.title.y = element_text(color = "black", margin = margin(r = 6), 
+                                size = 8, face = "bold"),
+    axis.ticks.length = unit(.07, "cm"), axis.ticks = element_line(linewidth = .2),
+    strip.text.x = element_text(size = 8, face = "bold", 
+                                margin = margin(b = 2, t = 2)),
+    strip.text.y = element_text(size = 8, face = "bold", 
+                                margin = margin(l = 2, r = 2)),
+    strip.background = element_rect(fill = "white", linewidth = .3),
+    panel.grid.major = element_line(linewidth = .1),
+    panel.grid.minor = element_line(linewidth = .1),
+    panel.border = element_rect(color = "black", linewidth = .3),
+    legend.position = "bottom", legend.title = element_blank(),
+    legend.text = element_text(size = 8, margin = margin(l = 1, r = -2.2)),
+    legend.key.size = unit(.2, "cm"), 
+    legend.spacing.x = unit(-1.2, "cm"), legend.spacing.y = unit(.1, "cm"),
+    legend.margin = margin(t = -5, unit = "pt")
+  ) +
+  scale_x_continuous( 
+    breaks = seq(0, 1, .05), minor_breaks = seq(0, 1, .05), 
+    labels = seq(0, 1, .05), expand = c(0, 0), limits = c(0, .25)
+  ) +
+  scale_y_continuous( 
+    breaks = seq(0, 1, .05), minor_breaks = seq(0, 1, .05), 
+    labels = seq(0, 1, .05), expand = c(0, 0), limits = c(0, .25)
+  ) +
+  scale_fill_manual(values = panel_colors) +
+  guides(fill = guide_legend(nrow = 1, override.aes = list(size = 2)))
+
+print(p3b)
+```
+
+\newpage
+
+## Figure 4: Applicants and awardees as a function of years after PhD
+
+### Percentage of applications submitted
+
+```{r Figure4a, fig.align = 'center', fig.width = 4.5, fig.height = 3.5}
+dat4$Status <- factor(dat4$Status, levels = c("Submitted", "Granted"))
+dat4$Grant <- factor(dat4$Grant, levels = c("StG", "CoG", "AdG"))
+dat4$Gender <- factor(dat4$Gender, levels = c("Women", "Men"))
+
+dat4_pct <- dat4 %>%
+  filter(Grant != "AdG", Years.after.PhD < 19) %>%
+  group_by(Status, FW, Grant, Gender) %>%
+  mutate(
+    Total_all_years = sum(Count),
+    Percent = Count / Total_all_years * 100
+  ) %>%
+  ungroup()
+
+p4a <- ggplot(data = subset(dat4_pct, Status == "Submitted"), 
+       aes(x = Years.after.PhD, y = Percent, color = Gender)) +
+  geom_line(aes(linetype = Grant), linewidth = .2) +
+  geom_vline(xintercept = c(2, 7, 12), linetype = "dashed", linewidth = .2, 
+             color = "red") +
+  facet_grid(Status ~ FW) +
+  ylab("% submitted") + xlab("Years after PhD") +
+  theme_minimal() +
+  theme(
+    axis.title.x = element_text(color = "black", margin = margin(t = 6), 
+                                size = 8, face = "bold"),
+    axis.title.y = element_text(color = "black", margin = margin(r = 6), 
+                                size = 8, face = "bold"),
+    axis.text = element_text(color = "black", size = 8),
+    strip.text.x = element_text(size = 8, face = "bold", 
+                                margin = margin(b = 2, t = 2)),
+    strip.text.y = element_blank(),
+    panel.grid.major = element_line(linewidth = .1),
+    panel.grid.minor = element_line(linewidth = .1),
+    legend.position = "bottom", legend.title = element_text(size = 8),
+    legend.text = element_text(size = 8, margin = margin(l = 1, r = -2.2)),
+    legend.key.size = unit(.2, "cm"), legend.key.width = unit(.3, "cm"), 
+    legend.spacing.x = unit(.4, "cm"), legend.spacing.y = unit(.1, "cm"),
+    legend.margin = margin(t = -7, unit = "pt")
+  ) +
+  scale_x_continuous(breaks = seq(0, 18, 1), minor_breaks = seq(0, 18, 1), 
+                     limits = c(2, 18)) +
+  scale_color_manual(values = gender_colors) +
+  scale_linetype_manual(values = c("dashed", "solid")) +
+  guides(fill = guide_legend(nrow = 1, override.aes = list(size = 2))) +
+  annotate("text", x = 4.5, y = Inf, label = "StG", 
+           vjust = 2.2, hjust = .5, size = 2.4, 
+           fontface = "bold", color = "red") +
+  annotate("text", x = 9.5, y = Inf, label = "CoG",  
+           vjust = 2.2, hjust = .5, size = 2.4, 
+           fontface = "bold", color = "red")
+```
+
+\newpage
+
+### Percentage of applications funded
+
+```{r Figure4b, fig.align = 'center', fig.width = 6, fig.height = 5}
+p4b <- ggplot(data = subset(dat4_pct, Status == "Granted"), 
+       aes(x = Years.after.PhD, y = Percent, color = Gender)) +
+  geom_line(aes(linetype = Grant), linewidth = .2) +
+  geom_vline(xintercept = c(2, 7, 12), linetype = "dashed", linewidth = .2, 
+             color = "red") +
+  facet_grid(. ~ FW) +
+  ylab("% granted") + xlab("Years after PhD") +
+  theme_minimal() +
+  theme(
+    axis.title.x = element_text(color = "black", margin = margin(t = 6), 
+                                size = 8, face = "bold"),
+    axis.title.y = element_text(color = "black", margin = margin(r = 6), 
+                                size = 8, face = "bold"),
+    axis.text = element_text(color = "black", size = 8),
+    strip.text.x = element_text(size = 8, face = "bold", 
+                                margin = margin(b = 2, t = 2)),
+    strip.text.y = element_blank(),
+    panel.grid.major = element_line(linewidth = .1),
+    panel.grid.minor = element_line(linewidth = .1),
+    legend.position = "bottom", legend.title = element_text(size = 8),
+    legend.text = element_text(size = 8, margin = margin(l = 1, r = -2.2)),
+    legend.key.size = unit(.2, "cm"), legend.key.width = unit(.3, "cm"), 
+    legend.spacing.x = unit(.4, "cm"), legend.spacing.y = unit(.1, "cm"),
+    legend.margin = margin(t = -7, unit = "pt")
+  ) +
+  scale_x_continuous(breaks = seq(0, 18, 1), minor_breaks = seq(0, 18, 1), 
+                     limits = c(2, 18)) +
+  scale_color_manual(values = gender_colors) +
+  scale_linetype_manual(values = c("dashed", "solid")) +
+  guides(fill = guide_legend(nrow = 1, override.aes = list(size = 2))) +
+  annotate("text", x = 4.5, y = Inf, label = "StG", 
+           vjust = 2.2, hjust = .5, size = 2.4, 
+           fontface = "bold", color = "red") +
+  annotate("text", x = 9.5, y = Inf, label = "CoG", 
+           vjust = 2.2, hjust = .5, size = 2.4, 
+           fontface = "bold", color = "red")
+
+cowplot::plot_grid(p4a, p4b, ncol = 1)
+```
+
+\newpage
+
+# Supplementary tables
+
+## Supplementary Table S1: Proportion of female and male applicants in StG, CoG, and AdG calls within the FP7 and H2020 frameworks
+
+```{r TableS1, results = 'asis'}
+stat.quanti <- function(x, dec = 3) {
+  output <- paste(paste0(round(mean(x, na.rm = TRUE),dec), "% \u00B1 ", 
+               round(sd(x, na.rm = TRUE), dec), "%", sep = ""),
+  paste0("(n = ",length(na.omit(x)), ", r = ", 
+         paste(round(range(na.omit(x)), dec), collapse = "%-"), "%)"))
+  if (length(na.omit(x)) == 1) output <- paste0(round(x, dec), "% (n = 1)")
+  
+  return(output)
+}
+
+eval_summary <- dat %>%
+  group_by(Year, Grant, FW, Gender) %>%
+  summarise(Evaluated = sum(Evaluated, na.rm = TRUE)) %>%
+  ungroup() %>%
+  group_by(Year, Grant, FW) %>%
+  mutate(
+    Total_Evaluated = sum(Evaluated),
+    Pct_Evaluated_Gender = 
+      ifelse(Total_Evaluated > 0, Evaluated / Total_Evaluated * 100, NA_real_)
+  ) %>%
+  ungroup()
+
+stat_summary_table <- tapply(
+  eval_summary$Pct_Evaluated_Gender, 
+  INDEX = list(eval_summary$FW, eval_summary$Grant, eval_summary$Gender),
+  FUN = stat.quanti, dec = 1)
+
+df_long <- as.data.frame.table(stat_summary_table, responseName = "Stat_Quant")
+colnames(df_long) <- c("FW", "Grant", "Gender", "Stat_Quant")
+
+df_wide <- df_long %>%
+  tidyr::pivot_wider(names_from = FW, values_from = Stat_Quant)
+
+df_wide <- df_wide %>% arrange(Grant, Gender)
+
+# Compute mean, SD, n by FW, Grant, Gender
+
+stat_summary <- eval_summary %>%
+  group_by(FW, Grant, Gender) %>%
+  summarise(
+    Mean_Pct = mean(Pct_Evaluated_Gender, na.rm = TRUE),
+    SD_Pct = sd(Pct_Evaluated_Gender, na.rm = TRUE),
+    n = n(),
+    Values = list(Pct_Evaluated_Gender)
+  ) %>%
+  ungroup()
+
+stat_wide <- stat_summary %>%
+  select(FW, Grant, Gender, Mean_Pct, SD_Pct, n, Values) %>%
+  tidyr::pivot_wider(names_from = FW, 
+                     values_from = c(Mean_Pct, SD_Pct, n, Values))
+
+# Calculate difference and t-test for Women only
+
+result <- stat_wide %>%
+  rowwise() %>%
+  mutate(
+    Mean_Diff = Mean_Pct_H2020 - Mean_Pct_FP7,
+    t_test_p = if(Gender == "Women" && length(Values_H2020) > 1 && 
+                  length(Values_FP7) > 1) {
+      broom::tidy(t.test(unlist(Values_H2020), 
+                         unlist(Values_FP7), var.equal = FALSE))$p.value
+    } else {
+      NA_real_
+    }
+  ) %>%
+  ungroup() %>%
+  mutate(
+    Mean_Diff_Label = ifelse(
+      Gender == "Women" & !is.na(Mean_Diff),
+      ifelse(Mean_Diff > 0, paste0("+", round(Mean_Diff, 1), "%"), 
+             paste0(round(Mean_Diff, 1), "%")),
+      ""
+    ),
+    p_value_label = ifelse(Gender == "Women", 
+                           format.pval(t_test_p, digits = 3, eps = .001), "")
+  ) %>%
+  select(
+    Grant, Gender,
+    FP7 = Mean_Pct_FP7,
+    H2020 = Mean_Pct_H2020,
+    `Difference (H2020 - FP7)` = Mean_Diff_Label,
+    `t-test p-value` = p_value_label
+  )
+
+tabS1 <- data.frame(df_wide, result$`Difference (H2020 - FP7)`, 
+                    pval = result$`t-test p-value`)
+
+colnames(tabS1) <- c("Grant", "Gender", 
+                     "FP7 applicants (mean \u00B1 SD, n, range)", 
+                     "H2020 applicants (mean \u00B1 SD, n, range)", 
+                     "Difference (H2020-FP7)", 
+                     "Two-sample t-test p-value")           
+```
+
+
+```{r TableS1Print, results = 'asis'}
+kable(tabS1, format = "latex", booktabs = TRUE,
+  caption = "Evaluated Applications by framework, career stage, and gender") %>%
+  kable_styling(latex_options = c("striped", "hold_position")) %>%
+  landscape() %>%
+  footnote(general = "Welch's two-sample t-test, NA = not applicable, 
+           n = number of years", general_title = "")
+```
+
+
+\newpage
+
+## Supplementary Table S2: Success rates of female and male applicants for StG, CoG, and AdG calls within the FP7 and H2020 frameworks
+
+```{r TableS2}
+stat.quanti <- function(x, dec = 3) {
+  output <- paste(paste0(round(mean(x, na.rm = TRUE),dec), "% \u00B1 ", 
+                         round(sd(x, na.rm = TRUE), dec), "%", sep = ""),
+                  paste0("(n = ",length(na.omit(x)), ", r = ", 
+                         paste(round(range(na.omit(x)), dec), 
+                               collapse = "%-"), "%)"))
+  if (length(na.omit(x)) == 1) output <- paste0(round(x, dec), "% (n = 1)")
+  
+  return(output)
+}
+
+eval_summary <- dat %>%
+  group_by(Year, Grant, FW, Gender) %>%
+  summarise(
+    Granted = sum(Funded, na.rm = TRUE),
+    Evaluated = sum(Evaluated, na.rm = TRUE),
+    Pct_Granted = ifelse(Evaluated > 0, Funded / Evaluated * 100, NA_real_)
+  ) %>%
+  ungroup()
+
+stat_summary_table <- tapply(
+  eval_summary$Pct_Granted, 
+  INDEX = list(eval_summary$FW, eval_summary$Grant, eval_summary$Gender),
+  FUN = stat.quanti, dec = 1)
+
+df_long <- as.data.frame.table(stat_summary_table, responseName = "Stat_Quant")
+colnames(df_long) <- c("FW", "Grant", "Gender", "Stat_Quant")
+
+df_wide <- df_long %>%
+  tidyr::pivot_wider(names_from = FW, values_from = Stat_Quant)
+
+df_wide <- df_wide %>% arrange(Grant, Gender)
+
+# Compute mean, SD, n by FW, Grant, Gender
+
+stat_summary <- eval_summary %>%
+  group_by(FW, Grant, Gender) %>%
+  summarise(
+    Mean_Pct = mean(Pct_Granted, na.rm = TRUE),
+    SD_Pct = sd(Pct_Granted, na.rm = TRUE),
+    n = n(),
+    Values = list(Pct_Granted)
+  ) %>%
+  ungroup()
+
+stat_wide <- stat_summary %>%
+  select(FW, Grant, Gender, Mean_Pct, SD_Pct, n, Values) %>%
+  tidyr::pivot_wider(names_from = FW, 
+                     values_from = c(Mean_Pct, SD_Pct, n, Values))
+
+# Calculate difference and t-test for Women only
+
+result <- stat_wide %>%
+  rowwise() %>%
+  mutate(
+    Mean_Diff = Mean_Pct_H2020 - Mean_Pct_FP7,
+    t_test_p = if(Gender == "Women" && length(Values_H2020) > 1 && 
+                  length(Values_FP7) > 1) {
+      broom::tidy(t.test(unlist(Values_H2020), 
+                         unlist(Values_FP7), var.equal = FALSE))$p.value
+    } else {
+      NA_real_
+    }
+  ) %>%
+  ungroup() %>%
+  mutate(
+    Mean_Diff_Label = ifelse(
+      Gender == "Women" & !is.na(Mean_Diff),
+      ifelse(Mean_Diff > 0, paste0("+", round(Mean_Diff, 1), "%"), 
+             paste0(round(Mean_Diff, 1), "%")),
+      ""
+    ),
+    p_value_label = ifelse(Gender == "Women", 
+                           format.pval(t_test_p, digits = 3, eps = .001), "")
+  ) %>%
+  select(
+    Grant, Gender,
+    FP7 = Mean_Pct_FP7,
+    H2020 = Mean_Pct_H2020,
+    `Difference (H2020 - FP7)` = Mean_Diff_Label,
+    `t-test p-value` = p_value_label
+  )
+
+tabS2 <- data.frame(df_wide, result$`Difference (H2020 - FP7)`, 
+                    pval = result$`t-test p-value`)
+
+colnames(tabS2) <- c("Grant", "Gender", 
+                     "FP7 success rate (mean \u00B1 SD, n, range)", 
+                     "H2020 success rate (mean \u00B1 SD, n, range)", 
+                     "Difference (H2020-FP7)", 
+                     "Two-sample t-test p-value")
+```
+
+```{r TableS2Print, results = 'asis'}
+kable(tabS2, format = "latex", booktabs = TRUE,
+  caption = "Success rates by framework, career stage, and gender") %>%
+  kable_styling(latex_options = c("striped", "hold_position")) %>%
+  landscape() %>%
+  footnote(general = "Welch's two-sample t-test, NA = not applicable, 
+           n = number of years", general_title = "")
+```
+
+\newpage
+
+# R session information
+
+```{r SessionInfo, echo = FALSE}
+sessionInfo()
+```
